@@ -12,6 +12,32 @@ type Subscriber = (locale: Locale) => void;
 
 export { SUPPORTED_LOCALES, isSupportedLocale };
 
+function getSafeStorage(): Pick<Storage, "getItem" | "setItem"> | null {
+  if (typeof globalThis === "undefined" || !("localStorage" in globalThis)) {
+    return null;
+  }
+
+  const storage = globalThis.localStorage;
+  if (!storage || typeof storage.getItem !== "function" || typeof storage.setItem !== "function") {
+    return null;
+  }
+
+  return storage;
+}
+
+function resolveSafeNavigatorLocale(): Locale {
+  if (typeof globalThis === "undefined" || !("navigator" in globalThis)) {
+    return DEFAULT_LOCALE;
+  }
+
+  const language = globalThis.navigator?.language;
+  if (typeof language !== "string") {
+    return DEFAULT_LOCALE;
+  }
+
+  return resolveNavigatorLocale(language);
+}
+
 class I18nManager {
   private locale: Locale = DEFAULT_LOCALE;
   private translations: Partial<Record<Locale, TranslationMap>> = { [DEFAULT_LOCALE]: en };
@@ -22,11 +48,14 @@ class I18nManager {
   }
 
   private resolveInitialLocale(): Locale {
-    const saved = localStorage.getItem("openclaw.i18n.locale");
+    const storage = getSafeStorage();
+    const saved = storage?.getItem("openclaw.i18n.locale");
+
     if (isSupportedLocale(saved)) {
       return saved;
     }
-    return resolveNavigatorLocale(navigator.language);
+
+    return resolveSafeNavigatorLocale();
   }
 
   private loadLocale() {
@@ -35,8 +64,6 @@ class I18nManager {
       this.locale = DEFAULT_LOCALE;
       return;
     }
-    // Use the normal locale setter so startup locale loading follows the same
-    // translation-loading + notify path as manual locale changes.
     void this.setLocale(initialLocale);
   }
 
@@ -64,7 +91,7 @@ class I18nManager {
     }
 
     this.locale = locale;
-    localStorage.setItem("openclaw.i18n.locale", locale);
+    getSafeStorage()?.setItem("openclaw.i18n.locale", locale);
     this.notify();
   }
 
@@ -94,7 +121,6 @@ class I18nManager {
       }
     }
 
-    // Fallback to English.
     if (value === undefined && this.locale !== DEFAULT_LOCALE) {
       value = this.translations[DEFAULT_LOCALE];
       for (const k of keys) {
